@@ -1,0 +1,342 @@
+<meta charset="utf-8">
+<title>SeeFood</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#0e0f12">
+<style>
+  /* SeeFood — deliberately single-theme: it's a camera app, the chrome is a viewfinder. */
+  :root{
+    --bg:#0e0f12;
+    --text:#f5f2e9;
+    --dim:#9a978c;
+    --mustard:#f2b705;
+    --hotdog:#39b54a;
+    --nothotdog:#e02b20;
+  }
+  html,body{height:100%}
+  body{
+    margin:0;
+    background:var(--bg);
+    color:var(--text);
+    font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,"Segoe UI",Roboto,sans-serif;
+    -webkit-font-smoothing:antialiased;
+    overflow:hidden;
+  }
+  #app{position:fixed;inset:0;display:flex;flex-direction:column}
+
+  /* ---------- home / live viewfinder ---------- */
+  #home{
+    flex:1;position:relative;display:flex;flex-direction:column;align-items:center;justify-content:space-between;
+    padding:max(24px,env(safe-area-inset-top)) 24px max(28px,env(safe-area-inset-bottom));
+    text-align:center;
+    background:radial-gradient(120% 70% at 50% 0%, #1a1b21 0%, var(--bg) 60%);
+  }
+  #viewfinder{
+    position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:none;
+  }
+  #home.cam #viewfinder{display:block}
+  #home.cam::after{ /* subtle viewfinder vignette so chrome stays readable */
+    content:"";position:absolute;inset:0;pointer-events:none;
+    background:linear-gradient(rgba(0,0,0,.45), transparent 22% 70%, rgba(0,0,0,.5));
+  }
+  #home>*{position:relative;z-index:1}
+
+  .brand{display:flex;flex-direction:column;align-items:center;gap:10px;margin-top:9vh}
+  .brand .mark{
+    width:92px;height:92px;border-radius:24px;
+    background:linear-gradient(160deg,#ffd23f,var(--mustard));
+    display:grid;place-items:center;font-size:52px;
+    box-shadow:0 10px 34px rgba(242,183,5,.28), inset 0 1px 0 rgba(255,255,255,.5);
+  }
+  .brand h1{
+    margin:14px 0 0;font-size:44px;font-weight:900;letter-spacing:-.03em;line-height:1;
+    font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display",system-ui,sans-serif;
+    text-shadow:0 1px 10px rgba(0,0,0,.4);
+  }
+  .brand h1 .food{color:var(--mustard)}
+  .brand .tagline{margin:0;font-size:17px;color:var(--dim);font-weight:500}
+  /* live camera mode: brand collapses to a top wordmark, like an app chrome */
+  #home.cam .brand{margin-top:0;gap:0}
+  #home.cam .brand .mark{display:none}
+  #home.cam .brand h1{font-size:24px;margin:0}
+  #home.cam .brand .tagline{display:none}
+  #home.cam .tagline,#home.cam .fine{color:#cfccc1;text-shadow:0 1px 6px rgba(0,0,0,.6)}
+
+  .shutterwrap{display:flex;flex-direction:column;align-items:center;gap:16px}
+  #shutter{
+    width:88px;height:88px;border-radius:50%;
+    border:5px solid var(--text);
+    background:radial-gradient(circle at 35% 30%,#ffffff, #d9d5c8 70%);
+    cursor:pointer;padding:0;
+    box-shadow:0 0 0 7px rgba(245,242,233,.15);
+    transition:transform .12s ease;
+  }
+  #shutter:active{transform:scale(.9)}
+  #shutter:focus-visible{outline:3px solid var(--mustard);outline-offset:6px}
+  .shutterlabel{font-size:12px;font-weight:700;letter-spacing:.18em;color:var(--dim)}
+  #home.cam .shutterlabel{color:#e7e4d9;text-shadow:0 1px 6px rgba(0,0,0,.7)}
+  #modelstate{min-height:1.2em;font-size:12px;letter-spacing:.18em;font-weight:700;color:var(--mustard);text-shadow:0 1px 6px rgba(0,0,0,.6)}
+
+  .fine{font-size:12px;color:#5d5b53;margin:0;line-height:1.6}
+
+  /* ---------- viewer / verdict ---------- */
+  #viewer{position:fixed;inset:0;display:none;background:#000;z-index:10}
+  #viewer.on{display:block}
+  #photo{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+  #shade{position:absolute;inset:0;background:rgba(0,0,0,.35);opacity:0;transition:opacity .3s}
+  #viewer.busy #shade{opacity:1}
+
+  #scanner{position:absolute;inset:0;display:none;pointer-events:none;overflow:hidden}
+  #viewer.busy #scanner{display:block}
+  #scanner .beam{
+    position:absolute;left:0;right:0;height:3px;background:var(--mustard);
+    box-shadow:0 0 24px 6px rgba(242,183,5,.55);
+    animation:sweep 1.1s ease-in-out infinite alternate;
+  }
+  @keyframes sweep{from{top:12%}to{top:88%}}
+  #scanner .word{
+    position:absolute;left:0;right:0;bottom:max(96px,env(safe-area-inset-bottom));
+    text-align:center;font-size:14px;font-weight:800;letter-spacing:.3em;color:var(--text);
+    text-shadow:0 1px 8px rgba(0,0,0,.8);
+  }
+
+  /* Show-style verdict: translucent band near the top, white-ringed hotdog badge hanging below */
+  #banner{
+    position:absolute;left:0;right:0;top:0;display:none;
+    padding:calc(max(20px,env(safe-area-inset-top)) + 14px) 16px 64px;
+    text-align:center;
+  }
+  #viewer.done #banner{display:block;animation:drop .45s cubic-bezier(.2,1.1,.3,1)}
+  @keyframes drop{from{transform:translateY(-110%)}to{transform:translateY(0)}}
+  #banner.hotdog{background:rgba(57,181,74,.85)}
+  #banner.nothotdog{background:rgba(224,43,32,.88)}
+  #banner h2{
+    margin:0;font-size:54px;font-weight:900;letter-spacing:-.02em;color:#fff;
+    font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display",system-ui,sans-serif;
+    text-shadow:0 2px 6px rgba(0,0,0,.3);text-wrap:balance;
+  }
+  #badge{
+    position:absolute;left:50%;bottom:-52px;transform:translateX(-50%);
+    width:104px;height:104px;border-radius:50%;
+    display:grid;place-items:center;font-size:58px;
+    background:#fff;border:6px solid #fff;
+    box-shadow:0 8px 28px rgba(0,0,0,.45);
+  }
+  #chip{
+    position:absolute;right:-6px;bottom:-2px;
+    width:38px;height:38px;border-radius:50%;
+    display:grid;place-items:center;
+    font-size:22px;font-weight:900;color:#fff;
+    border:3px solid #fff;
+  }
+  #banner.hotdog #chip{background:var(--hotdog)}
+  #banner.nothotdog #chip{background:var(--nothotdog)}
+
+  #again{
+    position:absolute;left:50%;transform:translateX(-50%);
+    bottom:max(28px,env(safe-area-inset-bottom));
+    display:none;
+    border:0;border-radius:999px;padding:16px 28px;
+    font-size:16px;font-weight:800;letter-spacing:.02em;
+    background:var(--text);color:#111;cursor:pointer;
+    box-shadow:0 6px 24px rgba(0,0,0,.5);
+  }
+  #viewer.done #again{display:block}
+  #again:focus-visible{outline:3px solid var(--mustard);outline-offset:3px}
+
+  @media (prefers-reduced-motion:reduce){
+    #viewer.done #banner{animation:none}
+    #scanner .beam{animation:none;top:50%}
+    #shutter{transition:none}
+  }
+</style>
+
+<div id="app">
+  <section id="home">
+    <video id="viewfinder" autoplay playsinline muted></video>
+    <div class="brand">
+      <div class="mark" aria-hidden="true">🌭</div>
+      <h1>See<span class="food">Food</span></h1>
+      <p class="tagline">The Shazam for food.</p>
+    </div>
+    <div class="shutterwrap">
+      <div id="modelstate" role="status">LOADING NEURAL NETWORK…</div>
+      <button id="shutter" aria-label="Photograph food"></button>
+      <div class="shutterlabel">TAP TO EVALUATE FOOD</div>
+      <input type="file" id="cam" accept="image/*" capture="environment" hidden>
+    </div>
+    <p class="fine">SeeFood Technologies · Palo Alto, CA<br>
+    All analysis performed on-device. No food leaves your phone.<br>
+    A fan parody of HBO's <em>Silicon Valley</em>. Not affiliated with HBO. Non-commercial.<br>
+    Vibe-coded with Claude.</p>
+  </section>
+
+  <section id="viewer" aria-live="polite">
+    <img id="photo" alt="Your food">
+    <div id="shade"></div>
+    <div id="scanner"><div class="beam"></div><div class="word">EVALUATING…</div></div>
+    <div id="banner"><h2></h2><div id="badge">🌭<span id="chip"></span></div></div>
+    <button id="again">Evaluate more food</button>
+  </section>
+</div>
+
+<script>__TFJS__</script>
+<script>
+"use strict";
+const HOTDOG_CLASS = 934;               // "hotdog, hot dog, red hot"
+const HOTDOG_THRESHOLD = 0.10;          // hotdog if top-1, or probability above this
+const MODEL_TOPOLOGY = __TOPO__;
+const WEIGHT_SPECS = __SPECS__;
+const WEIGHTS_B64 = "__W64__";
+
+const $ = id => document.getElementById(id);
+const home = $("home"), viewer = $("viewer"), banner = $("banner"), photo = $("photo");
+
+function b64ToBuf(b64){
+  const bin = atob(b64), buf = new Uint8Array(bin.length);
+  for(let i=0;i<bin.length;i++) buf[i] = bin.charCodeAt(i);
+  return buf.buffer;
+}
+
+const modelPromise = (async () => {
+  const model = await tf.loadLayersModel({
+    load: async () => ({
+      modelTopology: MODEL_TOPOLOGY,
+      weightSpecs: WEIGHT_SPECS,
+      weightData: b64ToBuf(WEIGHTS_B64),
+    })
+  });
+  tf.tidy(() => model.predict(tf.zeros([1,224,224,3])));   // warm up
+  $("modelstate").textContent = "";
+  return model;
+})();
+modelPromise.catch(err => {
+  $("modelstate").textContent = "NEURAL NETWORK FAILED TO LOAD";
+  console.error(err);
+});
+
+async function classify(source, w, h){
+  const model = await modelPromise;
+  // center-crop to square, resize to 224
+  const side = Math.min(w, h);
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 224;
+  canvas.getContext("2d").drawImage(source, (w-side)/2, (h-side)/2, side, side, 0, 0, 224, 224);
+  const probs = tf.tidy(() => {
+    const x = tf.browser.fromPixels(canvas).toFloat().sub(127.5).div(127.5).expandDims(0);
+    return model.predict(x).squeeze();
+  });
+  const data = await probs.data();
+  probs.dispose();
+  let top = 0;
+  for(let i=1;i<data.length;i++) if(data[i] > data[top]) top = i;
+  const p = data[HOTDOG_CLASS];
+  return { isHotdog: top === HOTDOG_CLASS || p >= HOTDOG_THRESHOLD, p, top };
+}
+
+/* ---- sounds: the cheerful ding-ding for hotdog, the flat buzzer for not ---- */
+let audioCtx = null;
+function ensureAudio(){ if(!audioCtx) try{ audioCtx = new (window.AudioContext||window.webkitAudioContext)(); }catch(e){} }
+function bell(freq, t0, dur, gain){
+  // a bell strike: fundamental + inharmonic partial, fast exponential decay
+  [[1, gain], [2.76, gain*.22]].forEach(([mult, g]) => {
+    const o = audioCtx.createOscillator(), amp = audioCtx.createGain();
+    o.type = "sine"; o.frequency.value = freq*mult;
+    const t = audioCtx.currentTime + t0;
+    amp.gain.setValueAtTime(g, t);
+    amp.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(amp).connect(audioCtx.destination);
+    o.start(t); o.stop(t + dur);
+  });
+}
+function buzzer(){
+  const t = audioCtx.currentTime;
+  const lp = audioCtx.createBiquadFilter();
+  lp.type = "lowpass"; lp.frequency.value = 420;
+  lp.connect(audioCtx.destination);
+  [98, 93].forEach(f => {                 // two detuned saws = raspy game-show buzzer
+    const o = audioCtx.createOscillator(), amp = audioCtx.createGain();
+    o.type = "sawtooth"; o.frequency.value = f;
+    amp.gain.setValueAtTime(0.18, t);
+    amp.gain.setValueAtTime(0.18, t + .32);
+    amp.gain.exponentialRampToValueAtTime(0.0001, t + .45);
+    o.connect(amp).connect(lp);
+    o.start(t); o.stop(t + .45);
+  });
+}
+function playVerdict(isHotdog){
+  if(!audioCtx) return;
+  if(isHotdog){ bell(1318.5, 0, .5, .3); bell(1760, .09, .6, .3); }  // ding-ding!
+  else buzzer();
+  if(navigator.vibrate) navigator.vibrate(isHotdog ? 40 : [80,60,80]);
+}
+
+/* ---- live viewfinder, like the show; file input is the fallback ---- */
+let stream = null;
+(async () => {
+  if(!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return;
+  try{
+    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" } }, audio: false });
+    const v = $("viewfinder");
+    v.srcObject = stream;
+    await v.play();
+    home.classList.add("cam");
+  }catch(e){ stream = null; }   // denied or unavailable -> photo-picker flow
+})();
+
+/* ---- flow ---- */
+async function evaluate(url){
+  photo.src = url;
+  try{
+    await new Promise((res, rej) => { photo.onload = res; photo.onerror = rej; });
+  }catch(err){ URL.revokeObjectURL(url); return; }
+  viewer.className = "on busy";
+  const started = Date.now();
+  let verdict;
+  try {
+    verdict = await classify(photo, photo.naturalWidth, photo.naturalHeight);
+  } catch(err){
+    console.error(err);
+    viewer.className = "";
+    $("modelstate").textContent = "EVALUATION FAILED — TRY AGAIN";
+    return;
+  }
+  // comedic beat: never answer faster than a real neural network should appear to
+  await new Promise(r => setTimeout(r, Math.max(0, 1400 - (Date.now() - started))));
+  banner.className = verdict.isHotdog ? "hotdog" : "nothotdog";
+  banner.querySelector("h2").textContent = verdict.isHotdog ? "Hotdog!" : "Not hotdog";
+  $("chip").textContent = verdict.isHotdog ? "✓" : "✕";
+  console.log(`[SeeFood] p(hotdog)=${verdict.p.toFixed(4)} top=${verdict.top}`);
+  viewer.className = "on done";
+  playVerdict(verdict.isHotdog);
+  if(stream) $("viewfinder").pause();
+}
+
+$("shutter").addEventListener("click", () => {
+  ensureAudio();
+  const v = $("viewfinder");
+  if(stream && v.videoWidth){
+    const snap = document.createElement("canvas");
+    snap.width = v.videoWidth; snap.height = v.videoHeight;
+    snap.getContext("2d").drawImage(v, 0, 0);
+    snap.toBlob(blob => { if(blob) evaluate(URL.createObjectURL(blob)); }, "image/jpeg", 0.9);
+  } else {
+    $("cam").click();
+  }
+});
+
+$("cam").addEventListener("change", e => {
+  const file = e.target.files && e.target.files[0];
+  if(file) evaluate(URL.createObjectURL(file));
+});
+
+$("again").addEventListener("click", () => {
+  viewer.className = "";
+  banner.className = "";
+  if(photo.src) URL.revokeObjectURL(photo.src);
+  photo.removeAttribute("src");
+  $("cam").value = "";
+  if(stream) $("viewfinder").play();
+});
+</script>
